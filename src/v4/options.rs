@@ -9,7 +9,7 @@ use core::{iter, net::Ipv4Addr};
 use crate::{
     decoder::{Decodable, Decoder},
     encoder::{Encodable, Encoder},
-    error::{DecodeResult, EncodeResult},
+    error::{DecodeError, DecodeResult, EncodeResult},
     v4::bulk_query,
     v4::{fqdn, relay},
 };
@@ -630,6 +630,17 @@ fn decode_vi_vendor_specific_info(
 }
 
 #[inline]
+fn check_len(len: usize, expected: usize) -> DecodeResult<()> {
+    if len == expected {
+        Ok(())
+    } else {
+        Err(DecodeError::InvalidData(
+            len as u32,
+            "option length does not match fixed size",
+        ))
+    }
+}
+
 pub(crate) fn decode_inner(
     code: OptionCode,
     len: usize,
@@ -639,7 +650,10 @@ pub(crate) fn decode_inner(
     Ok(match code {
         OptionCode::Pad => Pad,
         OptionCode::SubnetMask => SubnetMask(decoder.read_ipv4(len)?),
-        OptionCode::TimeOffset => TimeOffset(decoder.read_i32()?),
+        OptionCode::TimeOffset => {
+            check_len(len, 4)?;
+            TimeOffset(decoder.read_i32()?)
+        }
         OptionCode::Router => Router(decoder.read_ipv4s(len)?),
         OptionCode::TimeServer => TimeServer(decoder.read_ipv4s(len)?),
         OptionCode::NameServer => NameServer(decoder.read_ipv4s(len)?),
@@ -650,18 +664,36 @@ pub(crate) fn decode_inner(
         OptionCode::ImpressServer => ImpressServer(decoder.read_ipv4s(len)?),
         OptionCode::ResourceLocationServer => ResourceLocationServer(decoder.read_ipv4s(len)?),
         OptionCode::Hostname => Hostname(decoder.read_string(len)?),
-        OptionCode::BootFileSize => BootFileSize(decoder.read_u16()?),
+        OptionCode::BootFileSize => {
+            check_len(len, 2)?;
+            BootFileSize(decoder.read_u16()?)
+        }
         OptionCode::MeritDumpFile => MeritDumpFile(decoder.read_string(len)?),
         OptionCode::DomainName => DomainName(decoder.read_string(len)?),
         OptionCode::SwapServer => SwapServer(decoder.read_ipv4(len)?),
         OptionCode::RootPath => RootPath(decoder.read_string(len)?),
         OptionCode::ExtensionsPath => ExtensionsPath(decoder.read_string(len)?),
-        OptionCode::IpForwarding => IpForwarding(decoder.read_bool()?),
-        OptionCode::NonLocalSrcRouting => NonLocalSrcRouting(decoder.read_bool()?),
+        OptionCode::IpForwarding => {
+            check_len(len, 1)?;
+            IpForwarding(decoder.read_bool()?)
+        }
+        OptionCode::NonLocalSrcRouting => {
+            check_len(len, 1)?;
+            NonLocalSrcRouting(decoder.read_bool()?)
+        }
         OptionCode::PolicyFilter => PolicyFilter(decoder.read_pair_ipv4s(len)?),
-        OptionCode::MaxDatagramSize => MaxDatagramSize(decoder.read_u16()?),
-        OptionCode::DefaultIpTtl => DefaultIpTtl(decoder.read_u8()?),
-        OptionCode::PathMtuAgingTimeout => PathMtuAgingTimeout(decoder.read_u32()?),
+        OptionCode::MaxDatagramSize => {
+            check_len(len, 2)?;
+            MaxDatagramSize(decoder.read_u16()?)
+        }
+        OptionCode::DefaultIpTtl => {
+            check_len(len, 1)?;
+            DefaultIpTtl(decoder.read_u8()?)
+        }
+        OptionCode::PathMtuAgingTimeout => {
+            check_len(len, 4)?;
+            PathMtuAgingTimeout(decoder.read_u32()?)
+        }
         OptionCode::PathMtuPlateauTable => PathMtuPlateauTable({
             decoder
                 .read_slice(len)?
@@ -669,20 +701,53 @@ pub(crate) fn decode_inner(
                 .map(|num| u16::from_be_bytes([num[0], num[1]]))
                 .collect()
         }),
-        OptionCode::InterfaceMtu => InterfaceMtu(decoder.read_u16()?),
-        OptionCode::AllSubnetsLocal => AllSubnetsLocal(decoder.read_bool()?),
+        OptionCode::InterfaceMtu => {
+            check_len(len, 2)?;
+            InterfaceMtu(decoder.read_u16()?)
+        }
+        OptionCode::AllSubnetsLocal => {
+            check_len(len, 1)?;
+            AllSubnetsLocal(decoder.read_bool()?)
+        }
         OptionCode::BroadcastAddr => BroadcastAddr(decoder.read_ipv4(len)?),
-        OptionCode::PerformMaskDiscovery => PerformMaskDiscovery(decoder.read_bool()?),
-        OptionCode::MaskSupplier => MaskSupplier(decoder.read_bool()?),
-        OptionCode::PerformRouterDiscovery => PerformRouterDiscovery(decoder.read_bool()?),
+        OptionCode::PerformMaskDiscovery => {
+            check_len(len, 1)?;
+            PerformMaskDiscovery(decoder.read_bool()?)
+        }
+        OptionCode::MaskSupplier => {
+            check_len(len, 1)?;
+            MaskSupplier(decoder.read_bool()?)
+        }
+        OptionCode::PerformRouterDiscovery => {
+            check_len(len, 1)?;
+            PerformRouterDiscovery(decoder.read_bool()?)
+        }
         OptionCode::RouterSolicitationAddr => RouterSolicitationAddr(decoder.read_ipv4(len)?),
         OptionCode::StaticRoutingTable => StaticRoutingTable(decoder.read_pair_ipv4s(len)?),
-        OptionCode::TrailerEncapsulated => TrailerEncapsulated(decoder.read_bool()?),
-        OptionCode::ArpCacheTimeout => ArpCacheTimeout(decoder.read_u32()?),
-        OptionCode::EthernetEncapsulation => EthernetEncapsulation(decoder.read_bool()?),
-        OptionCode::DefaultTcpTtl => DefaultIpTtl(decoder.read_u8()?),
-        OptionCode::TcpKeepaliveInterval => TcpKeepaliveInterval(decoder.read_u32()?),
-        OptionCode::TcpKeepaliveGarbage => TcpKeepaliveGarbage(decoder.read_bool()?),
+        OptionCode::TrailerEncapsulated => {
+            check_len(len, 1)?;
+            TrailerEncapsulated(decoder.read_bool()?)
+        }
+        OptionCode::ArpCacheTimeout => {
+            check_len(len, 4)?;
+            ArpCacheTimeout(decoder.read_u32()?)
+        }
+        OptionCode::EthernetEncapsulation => {
+            check_len(len, 1)?;
+            EthernetEncapsulation(decoder.read_bool()?)
+        }
+        OptionCode::DefaultTcpTtl => {
+            check_len(len, 1)?;
+            DefaultIpTtl(decoder.read_u8()?)
+        }
+        OptionCode::TcpKeepaliveInterval => {
+            check_len(len, 4)?;
+            TcpKeepaliveInterval(decoder.read_u32()?)
+        }
+        OptionCode::TcpKeepaliveGarbage => {
+            check_len(len, 1)?;
+            TcpKeepaliveGarbage(decoder.read_bool()?)
+        }
         OptionCode::NisDomain => NisDomain(decoder.read_string(len)?),
         OptionCode::NisServers => NisServers(decoder.read_ipv4s(len)?),
         OptionCode::NtpServers => NtpServers(decoder.read_ipv4s(len)?),
@@ -691,14 +756,26 @@ pub(crate) fn decode_inner(
         OptionCode::NetBiosDatagramDistributionServer => {
             NetBiosDatagramDistributionServer(decoder.read_ipv4s(len)?)
         }
-        OptionCode::NetBiosNodeType => NetBiosNodeType(decoder.read_u8()?.into()),
+        OptionCode::NetBiosNodeType => {
+            check_len(len, 1)?;
+            NetBiosNodeType(decoder.read_u8()?.into())
+        }
         OptionCode::NetBiosScope => NetBiosScope(decoder.read_string(len)?),
         OptionCode::XFontServer => XFontServer(decoder.read_ipv4s(len)?),
         OptionCode::XDisplayManager => XDisplayManager(decoder.read_ipv4s(len)?),
         OptionCode::RequestedIpAddress => RequestedIpAddress(decoder.read_ipv4(len)?),
-        OptionCode::AddressLeaseTime => AddressLeaseTime(decoder.read_u32()?),
-        OptionCode::OptionOverload => OptionOverload(decoder.read_u8()?),
-        OptionCode::MessageType => MessageType(decoder.read_u8()?.into()),
+        OptionCode::AddressLeaseTime => {
+            check_len(len, 4)?;
+            AddressLeaseTime(decoder.read_u32()?)
+        }
+        OptionCode::OptionOverload => {
+            check_len(len, 1)?;
+            OptionOverload(decoder.read_u8()?)
+        }
+        OptionCode::MessageType => {
+            check_len(len, 1)?;
+            MessageType(decoder.read_u8()?.into())
+        }
         OptionCode::ServerIdentifier => ServerIdentifier(decoder.read_ipv4(len)?),
         OptionCode::ParameterRequestList => ParameterRequestList(
             decoder
@@ -708,9 +785,18 @@ pub(crate) fn decode_inner(
                 .collect(),
         ),
         OptionCode::Message => Message(decoder.read_string(len)?),
-        OptionCode::MaxMessageSize => MaxMessageSize(decoder.read_u16()?),
-        OptionCode::Renewal => Renewal(decoder.read_u32()?),
-        OptionCode::Rebinding => Rebinding(decoder.read_u32()?),
+        OptionCode::MaxMessageSize => {
+            check_len(len, 2)?;
+            MaxMessageSize(decoder.read_u16()?)
+        }
+        OptionCode::Renewal => {
+            check_len(len, 4)?;
+            Renewal(decoder.read_u32()?)
+        }
+        OptionCode::Rebinding => {
+            check_len(len, 4)?;
+            Rebinding(decoder.read_u32()?)
+        }
         OptionCode::ClassIdentifier => ClassIdentifier(decoder.read_slice(len)?.to_vec()),
         OptionCode::ClientIdentifier => ClientIdentifier(decoder.read_slice(len)?.to_vec()),
         OptionCode::NwipDomainName => NwipDomainName(decoder.read_string(len)?),
@@ -733,7 +819,7 @@ pub(crate) fn decode_inner(
         OptionCode::UserClass => UserClass(decoder.read_slice(len)?.to_vec()),
 
         OptionCode::RapidCommit => {
-            debug_assert!(len == 0);
+            check_len(len, 0)?;
             RapidCommit
         }
         OptionCode::RelayAgentInformation => {
@@ -742,14 +828,18 @@ pub(crate) fn decode_inner(
         }
         OptionCode::BcmsControllerNames => BcmsControllerNames(decoder.read_domains(len)?),
         OptionCode::BcmsControllerAddrs => BcmsControllerAddrs(decoder.read_ipv4s(len)?),
-        OptionCode::ClientLastTransactionTime => ClientLastTransactionTime(decoder.read_u32()?),
+        OptionCode::ClientLastTransactionTime => {
+            check_len(len, 4)?;
+            ClientLastTransactionTime(decoder.read_u32()?)
+        }
         OptionCode::AssociatedIp => AssociatedIp(decoder.read_ipv4s(len)?),
         OptionCode::ClientSystemArchitecture => {
+            check_len(len, 2)?;
             let ty = decoder.read_u16()?;
             ClientSystemArchitecture(ty.into())
         }
         OptionCode::ClientNetworkInterface => {
-            debug_assert!(len == 3);
+            check_len(len, 3)?;
             ClientNetworkInterface(decoder.read_u8()?, decoder.read_u8()?, decoder.read_u8()?)
         }
         OptionCode::ClientMachineIdentifier => {
@@ -757,9 +847,15 @@ pub(crate) fn decode_inner(
         }
         OptionCode::TimezonePosixString => TimezonePosixString(decoder.read_string(len)?),
         OptionCode::TimezoneDatabaseString => TimezoneDatabaseString(decoder.read_string(len)?),
-        OptionCode::Ipv6OnlyPreferred => Ipv6OnlyPreferred(decoder.read_u32()?),
+        OptionCode::Ipv6OnlyPreferred => {
+            check_len(len, 4)?;
+            Ipv6OnlyPreferred(decoder.read_u32()?)
+        }
         OptionCode::CaptivePortal => CaptivePortal(decoder.read_str(len)?.to_string()),
-        OptionCode::DisableSLAAC => DisableSLAAC(decoder.read_u8()?.into()),
+        OptionCode::DisableSLAAC => {
+            check_len(len, 1)?;
+            DisableSLAAC(decoder.read_u8()?.into())
+        }
         OptionCode::SubnetSelection => SubnetSelection(decoder.read_ipv4(len)?),
         OptionCode::DomainSearch => DomainSearch(decoder.read_domains(len)?),
         OptionCode::SipServers => SipServers(decode_sip_servers(len, decoder)?),
@@ -768,33 +864,48 @@ pub(crate) fn decode_inner(
             VendorIdentifyingVendorSpecificInfo(decode_vi_vendor_specific_info(len, decoder)?)
         }
         OptionCode::BulkLeaseQueryStatusCode => {
+            if len < 1 {
+                return Err(DecodeError::InvalidData(
+                    len as u32,
+                    "BulkLeaseQueryStatusCode option too short",
+                ));
+            }
             let code = decoder.read_u8()?.into();
             // len - 1 because code is included in length
             let message = decoder.read_string(len - 1)?;
             BulkLeaseQueryStatusCode(code, message)
         }
         OptionCode::BulkLeaseQueryBaseTime => {
-            debug_assert!(len == 4);
+            check_len(len, 4)?;
             BulkLeaseQueryBaseTime(decoder.read_u32()?)
         }
         OptionCode::BulkLeasQueryStartTimeOfState => {
-            debug_assert!(len == 4);
+            check_len(len, 4)?;
             BulkLeasQueryStartTimeOfState(decoder.read_u32()?)
         }
         OptionCode::BulkLeaseQueryQueryStartTime => {
-            debug_assert!(len == 4);
+            check_len(len, 4)?;
             BulkLeaseQueryQueryStartTime(decoder.read_u32()?)
         }
         OptionCode::BulkLeaseQueryQueryEndTime => {
-            debug_assert!(len == 4);
+            check_len(len, 4)?;
             BulkLeaseQueryQueryEndTime(decoder.read_u32()?)
         }
-        OptionCode::BulkLeaseQueryDhcpState => BulkLeaseQueryDhcpState(decoder.read_u8()?.into()),
+        OptionCode::BulkLeaseQueryDhcpState => {
+            check_len(len, 1)?;
+            BulkLeaseQueryDhcpState(decoder.read_u8()?.into())
+        }
         OptionCode::BulkLeaseQueryDataSource => {
+            check_len(len, 1)?;
             BulkLeaseQueryDataSource(bulk_query::DataSourceFlags::new(decoder.read_u8()?))
         }
         OptionCode::ClientFQDN => {
-            debug_assert!(len >= 3);
+            if len < 3 {
+                return Err(DecodeError::InvalidData(
+                    len as u32,
+                    "ClientFQDN option too short",
+                ));
+            }
             let flags = decoder.read_u8()?.into();
             let rcode1 = decoder.read_u8()?;
             let rcode2 = decoder.read_u8()?;
@@ -1774,6 +1885,32 @@ mod tests {
         opts.to_vec().unwrap()
     }
 
+    #[test]
+    fn reject_rapid_commit_with_trailing_bytes() {
+        // code 80, len 1: RapidCommit carries no payload
+        assert!(DhcpOption::decode(&mut Decoder::new(&[80, 1, 0])).is_err());
+    }
+
+    #[test]
+    fn reject_short_bulk_lease_query_status_code() {
+        // code 151, len 0 used to underflow len - 1
+        assert!(matches!(
+            DhcpOption::decode(&mut Decoder::new(&[151, 0])),
+            Err(DecodeError::InvalidData(0, _))
+        ));
+    }
+
+    #[test]
+    fn reject_short_client_fqdn() {
+        // code 81, len 2 used to underflow len - 3
+        assert!(DhcpOption::decode(&mut Decoder::new(&[81, 2, 0, 0])).is_err());
+    }
+
+    #[test]
+    fn reject_overlong_fixed_size_option() {
+        // code 51 (AddressLeaseTime) must be exactly 4 bytes, not 5
+        assert!(DhcpOption::decode(&mut Decoder::new(&[51, 5, 0, 0, 0, 1])).is_err());
+    }
     #[test]
     fn test_opt_order() {
         // assert that options are in the same order once put into bytes
