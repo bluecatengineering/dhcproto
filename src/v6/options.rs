@@ -12,7 +12,7 @@ use crate::v6::{EncodeError, fqdn::ClientFqdn, option_codes::OptionCode};
 use crate::{
     decoder::{Decodable, Decoder},
     encoder::{Encodable, Encoder},
-    error::{DecodeResult, EncodeResult},
+    error::{DecodeError, DecodeResult, EncodeResult},
     v6::{MessageType, RelayMessage},
 };
 
@@ -558,98 +558,79 @@ impl Encodable for DhcpOptions {
 
 impl Decodable for DhcpOption {
     fn decode(decoder: &mut Decoder<'_>) -> DecodeResult<Self> {
-        let code = decoder.read_u16()?.into();
+        let raw_code = decoder.read_u16()?;
+        let code = raw_code.into();
         let len = decoder.read_u16()? as usize;
-        Ok(match code {
-            OptionCode::ClientId => DhcpOption::ClientId(decoder.read_slice(len)?.to_vec()),
-            OptionCode::ServerId => DhcpOption::ServerId(decoder.read_slice(len)?.to_vec()),
-            OptionCode::IANA => {
-                let mut dec = Decoder::new(decoder.read_slice(len)?);
-                DhcpOption::IANA(IANA::decode(&mut dec)?)
-            }
-            OptionCode::IATA => {
-                let mut dec = Decoder::new(decoder.read_slice(len)?);
-                DhcpOption::IATA(IATA::decode(&mut dec)?)
-            }
-            OptionCode::IAAddr => {
-                let mut dec = Decoder::new(decoder.read_slice(len)?);
-                DhcpOption::IAAddr(IAAddr::decode(&mut dec)?)
-            }
-            OptionCode::ORO => {
-                let mut dec = Decoder::new(decoder.read_slice(len)?);
-                DhcpOption::ORO(ORO::decode(&mut dec)?)
-            }
-            OptionCode::Preference => DhcpOption::Preference(decoder.read_u8()?),
-            OptionCode::ElapsedTime => DhcpOption::ElapsedTime(decoder.read_u16()?),
-            OptionCode::RelayMsg => {
-                let mut relay_dec = Decoder::new(decoder.read_slice(len)?);
-                DhcpOption::RelayMsg(RelayMessage::decode(&mut relay_dec)?)
-            }
+        // Slice the option payload up front so that decoding can never read
+        // past the declared option length or leave interior bytes behind in
+        // the enclosing packet.
+        let opt_buf = decoder.read_slice(len)?;
+        let mut dec = Decoder::new(opt_buf);
+        let opt = match code {
+            OptionCode::ClientId => DhcpOption::ClientId(dec.read_slice(len)?.to_vec()),
+            OptionCode::ServerId => DhcpOption::ServerId(dec.read_slice(len)?.to_vec()),
+            OptionCode::IANA => DhcpOption::IANA(IANA::decode(&mut dec)?),
+            OptionCode::IATA => DhcpOption::IATA(IATA::decode(&mut dec)?),
+            OptionCode::IAAddr => DhcpOption::IAAddr(IAAddr::decode(&mut dec)?),
+            OptionCode::ORO => DhcpOption::ORO(ORO::decode(&mut dec)?),
+            OptionCode::Preference => DhcpOption::Preference(dec.read_u8()?),
+            OptionCode::ElapsedTime => DhcpOption::ElapsedTime(dec.read_u16()?),
+            OptionCode::RelayMsg => DhcpOption::RelayMsg(RelayMessage::decode(&mut dec)?),
             OptionCode::Authentication => {
-                let mut dec = Decoder::new(decoder.read_slice(len)?);
                 DhcpOption::Authentication(Authentication::decode(&mut dec)?)
             }
-            OptionCode::ServerUnicast => DhcpOption::ServerUnicast(decoder.read::<16>()?.into()),
+            OptionCode::ServerUnicast => DhcpOption::ServerUnicast(dec.read::<16>()?.into()),
             OptionCode::StatusCode => DhcpOption::StatusCode(StatusCode {
-                status: decoder.read_u16()?.into(),
-                msg: decoder.read_string(len - core::mem::size_of::<u16>())?,
+                status: dec.read_u16()?.into(),
+                msg: dec.read_string(dec.buffer().len())?,
             }),
             OptionCode::RapidCommit => DhcpOption::RapidCommit,
-            OptionCode::UserClass => {
-                let buf = decoder.read_slice(len)?;
-                DhcpOption::UserClass(UserClass {
-                    data: decode_data(&mut Decoder::new(buf)),
-                })
-            }
+            OptionCode::UserClass => DhcpOption::UserClass(UserClass {
+                data: decode_data(&mut dec),
+            }),
             OptionCode::VendorClass => {
-                let num = decoder.read_u32()?;
-                let buf = decoder.read_slice(len - 4)?;
+                let num = dec.read_u32()?;
                 DhcpOption::VendorClass(VendorClass {
                     num,
-                    data: decode_data(&mut Decoder::new(buf)),
+                    data: decode_data(&mut dec),
                 })
             }
             OptionCode::VendorOpts => DhcpOption::VendorOpts(VendorOpts {
-                num: decoder.read_u32()?,
-                opts: {
-                    let mut opt_decoder = Decoder::new(decoder.read_slice(len - 4)?);
-                    DhcpOptions::decode(&mut opt_decoder)?
-                },
+                num: dec.read_u32()?,
+                opts: DhcpOptions::decode(&mut dec)?,
             }),
-            OptionCode::InterfaceId => DhcpOption::InterfaceId(decoder.read_slice(len)?.to_vec()),
-            OptionCode::ReconfMsg => DhcpOption::ReconfMsg(decoder.read_u8()?.into()),
+            OptionCode::InterfaceId => DhcpOption::InterfaceId(dec.read_slice(len)?.to_vec()),
+            OptionCode::ReconfMsg => DhcpOption::ReconfMsg(dec.read_u8()?.into()),
             OptionCode::ReconfAccept => DhcpOption::ReconfAccept,
-            OptionCode::DomainNameServers => {
-                DhcpOption::DomainNameServers(decoder.read_ipv6s(len)?)
-            }
-            OptionCode::IAPD => {
-                let mut dec = Decoder::new(decoder.read_slice(len)?);
-                DhcpOption::IAPD(IAPD::decode(&mut dec)?)
-            }
-            OptionCode::IAPrefix => {
-                let mut dec = Decoder::new(decoder.read_slice(len)?);
-                DhcpOption::IAPrefix(IAPrefix::decode(&mut dec)?)
-            }
+            OptionCode::DomainNameServers => DhcpOption::DomainNameServers(dec.read_ipv6s(len)?),
+            OptionCode::IAPD => DhcpOption::IAPD(IAPD::decode(&mut dec)?),
+            OptionCode::IAPrefix => DhcpOption::IAPrefix(IAPrefix::decode(&mut dec)?),
             OptionCode::DomainSearchList => {
-                let mut name_decoder = BinDecoder::new(decoder.read_slice(len)?);
+                let slice = dec.read_slice(len)?;
+                let mut name_decoder = BinDecoder::new(slice);
                 let mut names = Vec::new();
-                while let Ok(name) = Name::read(&mut name_decoder) {
-                    names.push(name);
+                while name_decoder.index() < slice.len() {
+                    // RFC 8415 sec. 10 forbids DNS name compression in DHCPv6 options.
+                    if slice[name_decoder.index()] & 0xC0 != 0 {
+                        return Err(DecodeError::InvalidData(
+                            slice[name_decoder.index()] as u32,
+                            "compressed domain name in DHCPv6 DomainSearchList",
+                        ));
+                    }
+                    names.push(
+                        Name::read(&mut name_decoder).map_err(DecodeError::DomainDecodeError)?,
+                    );
                 }
-
                 DhcpOption::DomainSearchList(names)
             }
             OptionCode::NtpServer => {
-                let mut dec = Decoder::new(decoder.read_slice(len)?);
                 let mut suboptions = Vec::new();
                 while !dec.buffer().is_empty() {
                     suboptions.push(NtpSuboption::decode(&mut dec)?);
                 }
-
                 DhcpOption::NtpServer(suboptions)
             }
             OptionCode::ClientArchType => {
-                let mut dec = Decoder::new(decoder.read_slice(len)?);
                 let num_types = len / 2;
                 let mut types = Vec::with_capacity(num_types);
                 for _ in 0..num_types {
@@ -657,16 +638,20 @@ impl Decodable for DhcpOption {
                 }
                 DhcpOption::ClientArchType(types)
             }
-            OptionCode::ClientFqdn => {
-                let mut dec = Decoder::new(decoder.read_slice(len)?);
-                DhcpOption::ClientFqdn(ClientFqdn::decode(&mut dec)?)
-            }
+            OptionCode::ClientFqdn => DhcpOption::ClientFqdn(ClientFqdn::decode(&mut dec)?),
             // not yet implemented / unknown
             code => DhcpOption::Unknown(UnknownOption {
                 code: code.0,
-                data: decoder.read_slice(len)?.to_vec(),
+                data: dec.read_slice(len)?.to_vec(),
             }),
-        })
+        };
+        if !dec.buffer().is_empty() {
+            return Err(DecodeError::InvalidData(
+                raw_code as u32,
+                "option length does not match decoded data",
+            ));
+        }
+        Ok(opt)
     }
 }
 impl Encodable for DhcpOption {
@@ -1261,5 +1246,27 @@ mod tests {
         let json = serde_json::to_string(&opt).unwrap();
         let back: DhcpOption = serde_json::from_str(&json).unwrap();
         assert_eq!(opt, back);
+    }
+    #[test]
+    fn test_option_length_boundaries() {
+        // RapidCommit has no payload; trailing bytes must be rejected
+        let raw = [0x00, 0x0e, 0x00, 0x02, 0x00, 0x17];
+        assert!(DhcpOption::decode(&mut Decoder::new(&raw)).is_err());
+        // Truncated StatusCode must error instead of underflowing option length
+        let raw = [0x00, 0x0d, 0x00, 0x01, 0x00];
+        assert!(DhcpOption::decode(&mut Decoder::new(&raw)).is_err());
+        // Declared length longer than the remaining packet
+        let raw = [0x00, 0x01, 0x00, 0x06, 0x01, 0x02];
+        assert!(matches!(
+            DhcpOption::decode(&mut Decoder::new(&raw)),
+            Err(DecodeError::NotEnoughBytes)
+        ));
+    }
+
+    #[test]
+    fn test_domain_search_list_rejects_compression_pointer() {
+        // A DNS compression pointer (0xc00c) is not valid in a DHCPv6 option.
+        let raw = [0x00, 0x18, 0x00, 0x02, 0xc0, 0x0c];
+        assert!(DhcpOption::decode(&mut Decoder::new(&raw)).is_err());
     }
 }
